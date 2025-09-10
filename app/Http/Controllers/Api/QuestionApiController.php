@@ -7,7 +7,6 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
-
 use App\Models\Quiz;
 use App\Models\Question;
 use App\Models\Answer;
@@ -396,4 +395,5 @@ public function index(Quiz $quiz)
         $question->delete();
         return $this->ok(null, 'Question deleted');
     }
+    
 }

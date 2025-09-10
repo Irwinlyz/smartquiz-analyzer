@@ -32,6 +32,8 @@ class Kernel extends ConsoleKernel
 
     protected $commands = [
         \App\Console\Commands\SyncAnswers::class,
+        \App\Console\Commands\RescoreAttempts::class
     ];
+    
 
 }

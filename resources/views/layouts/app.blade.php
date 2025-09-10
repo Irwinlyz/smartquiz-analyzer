@@ -20,17 +20,30 @@
 
       <div id="mainNav" class="collapse navbar-collapse">
         <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
-          <li class="nav-item"><a class="nav-link" href="/about">About Us</a></li>
-          <li class="nav-item"><a class="nav-link" href="/quiz">Quiz</a></li>
+          <li class="nav-item"><a class="nav-link" href="{{ url('/about') }}">About Us</a></li>
+          <li class="nav-item"><a class="nav-link" href="{{ url('/quiz') }}">Quiz</a></li>
           <li class="nav-item"><a class="nav-link" href="{{ url('/assessment') }}">Assessment</a></li>
           <li class="nav-item"><a class="nav-link" href="{{ url('/leaderboard') }}">Leaderboard</a></li>
           <li class="nav-item"><a class="nav-link" href="{{ url('/profile') }}">Profile</a></li>
-          <li class="nav-item ms-lg-2">
-            <a href="{{ url('/login') }}" class="btn btn-sm btn-outline-secondary rounded-pill">Login</a>
-          </li>
-          <li class="nav-item">
-            <a href="{{ url('/register') }}" class="btn btn-sm btn-primary ms-lg-2 rounded-pill">Register Now</a>
-          </li>
+
+          @auth
+            {{-- Show ONE dashboard link for signed-in users --}}
+            <li class="nav-item"><a class="nav-link" href="{{ route('dashboard') }}">Dashboard</a></li>
+            <li class="nav-item">
+              <form method="POST" action="{{ route('logout') }}" class="d-inline">
+                @csrf
+                <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill">Logout</button>
+              </form>
+            </li>
+          @else
+            {{-- Guests see Login / Register, no Dashboard --}}
+            <li class="nav-item ms-lg-2">
+              <a href="{{ route('login') }}" class="btn btn-sm btn-outline-secondary rounded-pill">Login</a>
+            </li>
+            <li class="nav-item">
+              <a href="{{ route('register') }}" class="btn btn-sm btn-primary ms-lg-2 rounded-pill">Register Now</a>
+            </li>
+          @endauth
         </ul>
       </div>
     </div>

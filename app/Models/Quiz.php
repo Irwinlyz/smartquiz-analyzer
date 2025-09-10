@@ -11,18 +11,22 @@ class Quiz extends Model
 
     protected $fillable = [
         'title',
-        'teacher_id',
-        'is_active',
-        'starts_at',
-        'ends_at',
+        'description',
+        'level',
+        'is_published',
+        'time_limit_minutes',
         'duration_minutes',
+        'teacher_id'
     ];
 
     protected $casts = [
         'starts_at' => 'datetime',
-        'ends_at'   => 'datetime',
+        'ends_at' => 'datetime',
         'is_active' => 'boolean',
         'duration_minutes' => 'integer',
+        'is_published' => 'boolean',
+        'time_limit_minutes' => 'integer'
+
     ];
 
     public function teacher()
@@ -39,4 +43,25 @@ class Quiz extends Model
     {
         return $this->hasMany(QuizAttempt::class);
     }
+
+    protected static function booted()
+    {
+        static::deleting(function (Quiz $quiz) {
+            \DB::transaction(function () use ($quiz) {
+                foreach ($quiz->attempts as $att) {
+                    if (method_exists($att, 'attemptAnswers')) {
+                        $att->attemptAnswers()->delete();
+                    }
+                }
+                foreach ($quiz->questions as $q) {
+                    if (method_exists($q, 'answers')) {
+                        $q->answers()->delete();
+                    }
+                }
+                $quiz->attempts()->delete();
+                $quiz->questions()->delete();
+            });
+        });
+    }
+
 }

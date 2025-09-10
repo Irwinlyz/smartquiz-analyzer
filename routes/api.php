@@ -56,8 +56,20 @@ Route::prefix('v1')->group(function () {
         // Alias used by your Postman tests
         Route::post('/attempts/{attempt}/response', [AttemptApiController::class, 'finish']);
 
-        // Body-only variant: { "attempt_id": ..., "responses": {...} }
-        Route::post('/attempts/finish', [AttemptApiController::class, 'finishByBody']);
+        // submit attempts
+        Route::match(['post','put','patch'], '/attempts/{attempt}/submit', [AttemptApiController::class, 'finish']);
+
+        // incremental save answers
+        Route::match(['patch','put','post'], 'attempts/{attempt}/answers', [AttemptApiController::class, 'saveAnswers']);
+
+        // leaderboard
+        Route::get('/quizzes/{quiz}/leaderboard', [QuizApiController::class, 'leaderboard']);
+
+        // quiz analytics
+        Route::get('/quizzes/{quiz}/analytics', [QuizApiController::class, 'analytics']);
+
+        // export result
+        Route::get('/quizzes/{quiz}/export', [QuizApiController::class, 'exportResults']);
 
         /** ===== Teachers/Admin: Quizzes ===== */
         Route::post('/quizzes',          [QuizApiController::class, 'store']);

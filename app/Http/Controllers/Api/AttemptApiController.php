@@ -52,6 +52,7 @@ class AttemptApiController extends Controller
             'detail' => null,
             'started_at' => now(),
             'completed_at' => null,
+            'graded_at' => null,
         ]);
 
         return response()->json(['success' => true, 'attempt' => $attempt], 201);
@@ -75,7 +76,7 @@ class AttemptApiController extends Controller
 
         $quiz = Quiz::with(['questions.answers'])->findOrFail($attempt->quiz_id);
 
-        // ⏱️ duration guard
+        //  duration guard
         if ($attempt->started_at && $quiz->duration_minutes) {
             $elapsed = $attempt->started_at->diffInMinutes(now());
             if ($elapsed > $quiz->duration_minutes) {
@@ -190,9 +191,11 @@ class AttemptApiController extends Controller
                     continue;
                 }
 
+                
                 // Strategy compute
                 $strategy = $this->pickStrategy($q);
                 $awarded  = (float) $strategy->score($q, $givenForStrategy);
+                $awarded  = round($awarded, 2);
                 $isCorrect = $awarded >= $qMarks;
 
                 // Persist attempt answers
@@ -226,7 +229,7 @@ class AttemptApiController extends Controller
                         'marking_method' => 'auto',
                     ]);
                 }
-
+                
                 // Detail row
                 $correctIds = in_array($q->type,['mcq','tf'])
                     ? $q->answers->where('is_correct',1)->pluck('id')->map(fn($x)=>(string)$x)->values()->toArray()
@@ -257,6 +260,40 @@ class AttemptApiController extends Controller
             'attempt' => $attempt->fresh()->load('attemptAnswers'),
         ]);
     }
+
+        public function saveAnswers(Request $request, QuizAttempt $attempt)
+        {
+            // Ownership check (use policy if you have one)
+            if ($attempt->student_id !== $request->user()->id) {
+                return response()->json(['message' => 'Forbidden'], 403);
+            }
+
+            $data = $request->validate([
+                'responses' => ['required', 'array', 'min:1'],
+            ]);
+            $responses = $data['responses'];
+
+            // If you don't have $attempt->answers() relation, use the repository form:
+            foreach ($responses as $questionId => $value) {
+                AttemptAnswer::updateOrCreate(
+                    ['attempt_id' => $attempt->id, 'question_id' => (int)$questionId, 'marking_method' => 'auto'],
+                    [
+                        // for MCQ/TF, we store selected answer ids in separate rows when you submit;
+                        // for incremental save, just persist a normalized snapshot in response_text (or a JSON column)
+                        'answer_id'     => null,
+                        'response_text' => is_array($value) ? json_encode($value) : (string)$value,
+                        'is_correct'    => null,
+                        'awarded_marks' => 0,
+                    ]
+                );
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Answers saved.',
+            ], 200);
+        }
+
 
     /**
      * Body-only variant: { "attempt_id": X, "responses": {...} }
@@ -355,6 +392,7 @@ class AttemptApiController extends Controller
 
                 $maxMarks = (float) ($q->marks ?? 1.0);
                 $awarded = max(0.0, min($maxMarks, (float) $m['score']));
+                $awarded  = round($awarded, 2); 
                 $isCorrect = ($awarded >= $maxMarks); // threshold: full marks => correct
 
                 // Update the pending AttemptAnswer row for this short question
@@ -460,5 +498,6 @@ class AttemptApiController extends Controller
             'success' => true,
             'attempt' => $attempt->fresh()->load(['attemptAnswers.question', 'attemptAnswers.answer']),
         ]);
+
     }
 }

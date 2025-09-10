@@ -6,153 +6,216 @@ use App\Models\Question;
 use App\Models\Quiz;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Arr;
 
 class QuestionController extends Controller
 {
-    public function index(Request $request)
+    public function __construct()
     {
-        // optional filters: ?quiz_id=1
-        $q = Question::query()->with('quiz');
-        if ($request->filled('quiz_id')) {
-            $q->where('quiz_id', $request->integer('quiz_id'));
+        $this->middleware(['auth','teacher']); // adjust if you use policies
+    }
+
+    // ======= WEB (Blade) – NESTED =======
+
+    private function asArray($maybeJson)
+    {
+        if (is_array($maybeJson)) return $maybeJson;
+        if (is_string($maybeJson) && $maybeJson !== '') {
+            $decoded = json_decode($maybeJson, true);
+            return is_array($decoded) ? $decoded : [];
         }
-        return response()->json($q->latest()->paginate(20));
+        return [];
+    }
+    public function index(Quiz $quiz)
+    {
+        $raw = Question::where('quiz_id', $quiz->id)->get();
+
+        $questions = $raw->map(function ($q) {
+            // $q->data may already be array (if cast), or a JSON string
+            $data = $this->asArray($q->data);
+
+            $q->text    = $data['prompt']  ?? ($q->text ?? '');
+            $q->options = $data['options'] ?? [];
+            $q->points  = $q->marks ?? $q->points ?? 1;
+            // normalize type label for view (optional)
+            $mapIn = ['mcq' => 'multiple', 'tf' => 'single', 'short' => 'short'];
+            $q->type = $mapIn[$q->type] ?? $q->type;
+
+            return $q;
+        });
+
+        return view('questions.index', compact('quiz', 'questions'));
     }
 
-    public function create()
+    public function create(Quiz $quiz)
     {
-        // not used (API style). If you render Blade, return a view here.
-        abort(404);
+        // empty Question-like object for the form
+        $question = new Question([
+            'type' => 'single',
+            'scoring' => 'exact',
+            'marks' => 1,
+            'data' => ['prompt'=>'','options'=>[]],
+            'answer' => null,
+        ]);
+        return view('questions.create', compact('quiz','question'));
     }
 
-    public function store(Request $request)
+    public function edit(Quiz $quiz, Question $question)
     {
-        // normalize type aliases from your older code
-        $type = $this->normalizeType($request->input('type'));
+        $data = $this->asArray($question->data);
+        $question->text    = $data['prompt']  ?? ($question->text ?? '');
+        $question->options = $data['options'] ?? [];
+        $question->points  = $question->marks ?? $question->points ?? 1;
+
+        $mapIn = ['mcq'=>'multiple', 'tf'=>'single', 'short'=>'short'];
+        $question->type = $mapIn[$question->type] ?? $question->type;
+
+        return view('questions.edit', compact('quiz','question'));
+    }
+
+    // ======= API-like handlers used by the form POSTS =======
+
+    public function store(Request $request, Quiz $quiz)
+    {
+        
+        // translate from Blade form fields to your internal schema
+        $formType = $request->input('type'); // single|multiple|short
+        $type = match($formType){
+            'multiple' => 'mcq',
+            'single'   => 'mcq',     // single-choice MCQ
+            'short'    => 'short',
+            default    => 'mcq',
+        };
 
         $validated = $request->validate([
-            'quiz_id'        => ['required', Rule::exists('quizzes', 'id')],
-            'text'           => ['required','string','max:2000'],          // prompt
-            'type'           => ['required', Rule::in(['mcq','tf','short'])],
-
-            // Strategy-related
-            'scoring'        => ['required', Rule::in(['exact','partial','negative'])],
-            'marks'          => ['required','numeric','min:0'],
-            'penalty'        => ['nullable','numeric','min:0'],
-
-            // Answers & options
-            // MCQ: options required, answer can be array (multi) or string (single)
-            'options'        => [$type === 'mcq' ? 'required' : 'nullable', 'array', 'min:2'],
-            'options.*'      => ['string','max:255'],
-
-            // For TF/Short, a single string; for MCQ you may send array or string (we’ll normalize)
-            'correct_answer' => [$type === 'mcq' ? 'required' : 'required','present'],
+            'text'    => ['required','string','max:2000'],
+            'type'    => ['required','in:single,multiple,short'],
+            'points'  => ['required','numeric','min:1'],
+            'scoring' => ['required','in:exact,partial,negative'],
+            'options' => [$formType === 'short' ? 'nullable' : 'required','string'], // textarea lines
+            'answer'  => ['nullable','string'],
+            'answer_multi' => ['nullable','string'],
         ]);
 
-        // Build payload consistent with Strategy-based schema
-        // data = prompt + options, answer = canonical answer(s)
+        $options = null;
+        if ($formType !== 'short') {
+            $opts = preg_split('/\R+/', (string)$validated['options']);
+            $options = array_values(array_filter(array_map('trim',$opts), fn($v)=>$v!==''));
+        }
+
+        $answer = null;
+        if ($formType === 'multiple') {
+            // expects indices like "1,3"
+            $answer = $this->normalizeAnswer('mcq', $validated['answer_multi'] ?? '');
+        } elseif ($formType === 'single') {
+            // store single correct index or value; here we store as string
+            $answer = (string)($validated['answer'] ?? '');
+        } else {
+            $answer = (string)($validated['answer'] ?? '');
+        }
+
         $payload = [
-            'quiz_id' => (int)$validated['quiz_id'],
-            'type'    => $type,                                   // 'mcq' | 'tf' | 'short'
-            'scoring' => $validated['scoring'],                   // 'exact' | 'partial' | 'negative'
-            'marks'   => (float)$validated['marks'],
-            'penalty' => $validated['penalty'] ?? null,
+            'quiz_id' => $quiz->id,
+            'type'    => $type,
+            'scoring' => $validated['scoring'],
+            'marks'   => (float)$validated['points'],
+            'penalty' => null,
+            'text'    => $validated['text'], 
             'data'    => [
                 'prompt'  => $validated['text'],
-                'options' => $type === 'mcq' ? array_values($validated['options']) : null,
+                'options' => $options,
             ],
-            // normalize answer:
-            'answer'  => $this->normalizeAnswer($type, $validated['correct_answer']),
+            'answer'  => $answer,
         ];
 
         $question = Question::create($payload);
 
-        return response()->json($question, 201);
+        return redirect()->route('questions.index',$quiz)->with('status','Question added.');
     }
 
-    public function show(Question $question)
+    private function linesToArray(?string $s): array
     {
-        return response()->json($question->load('quiz'));
+        if (!$s) return [];
+        $parts = preg_split('/\R+/', $s);
+        return array_values(array_filter(array_map('trim', $parts), fn($v)=>$v!==''));
     }
 
-    public function edit(Question $question)
+    private function normalizeAnswerForType(string $formType, ?string $ansSingle, ?string $ansMulti)
     {
-        // not used (API style). If you render Blade, return a view here.
-        abort(404);
+        if ($formType === 'multiple') {
+            // "1,3" => ['1','3'] (or keep ints if you prefer)
+            $parts = preg_split('/[,\s;]+/', (string)$ansMulti);
+            return array_values(array_filter(array_map('trim', $parts), fn($v)=>$v!==''));
+        }
+        // single or short => string
+        return (string)($ansSingle ?? '');
     }
-
-    public function update(Request $request, Question $question)
+    public function update(Request $request, Quiz $quiz, Question $question)
     {
-        $type = $this->normalizeType($request->input('type', $question->type));
+        $formType = $request->input('type'); // single|multiple|short
+        $type = match($formType){
+            'multiple' => 'mcq',
+            'single'   => 'mcq',
+            'short'    => 'short',
+            default    => 'mcq',
+        };
 
         $validated = $request->validate([
-            'text'           => ['sometimes','required','string','max:2000'],
-            'type'           => ['sometimes','required', Rule::in(['mcq','tf','short'])],
-            'scoring'        => ['sometimes','required', Rule::in(['exact','partial','negative'])],
-            'marks'          => ['sometimes','required','numeric','min:0'],
-            'penalty'        => ['nullable','numeric','min:0'],
-            'options'        => [$type === 'mcq' ? 'sometimes' : 'nullable','array','min:2'],
-            'options.*'      => ['string','max:255'],
-            'correct_answer' => ['sometimes','present'],
+            'text'    => ['required','string','max:2000'],
+            'type'    => ['required','in:single,multiple,short'],
+            'points'  => ['required','numeric','min:1'],
+            'scoring' => ['required','in:exact,partial,negative'],
+            'options' => [$formType === 'short' ? 'nullable' : 'required','string'],
+            'answer'  => ['nullable','string'],
+            'answer_multi' => ['nullable','string'],
         ]);
 
-        $data = $question->data ?? [];
-        if (array_key_exists('text', $validated)) {
-            $data['prompt'] = $validated['text'];
-        }
-        if (array_key_exists('options', $validated)) {
-            $data['options'] = $type === 'mcq' ? array_values($validated['options']) : null;
+        $options = null;
+        if ($formType !== 'short') {
+            $opts = preg_split('/\R+/', (string)$validated['options']);
+            $options = array_values(array_filter(array_map('trim',$opts), fn($v)=>$v!==''));
         }
 
-        $updates = [];
-        foreach (['type','scoring','marks','penalty'] as $fld) {
-            if (array_key_exists($fld, $validated)) $updates[$fld] = $validated[$fld];
+        $answer = null;
+        if ($formType === 'multiple') {
+            $answer = $this->normalizeAnswer('mcq', $validated['answer_multi'] ?? '');
+        } elseif ($formType === 'single') {
+            $answer = (string)($validated['answer'] ?? '');
+        } else {
+            $answer = (string)($validated['answer'] ?? '');
         }
-        if (!empty($data)) $updates['data'] = $data;
 
-        if (array_key_exists('correct_answer', $validated)) {
-            $updates['answer'] = $this->normalizeAnswer($type, $validated['correct_answer']);
-        }
+        $question->update([
+            'type'    => $type,
+            'scoring' => $validated['scoring'],
+            'marks'   => (float)$validated['points'],
+            'text'    => $validated['text'],   
+            'data'    => [
+                'prompt'  => $validated['text'],
+                'options' => $options,
+            ],
+            'answer'  => $answer,
+        ]);
 
-        $question->update($updates);
-
-        return response()->json($question->fresh());
+        return redirect()->route('questions.index',$quiz)->with('status','Question saved.');
     }
 
-    public function destroy(Question $question)
+    public function destroy(Quiz $quiz, Question $question)
     {
         $question->delete();
-        return response()->json(['deleted' => true]);
+        return redirect()->route('questions.index',$quiz)->with('status','Question deleted.');
     }
 
-    // ----------------- helpers -----------------
-
-    private function normalizeType(?string $raw): string
-    {
-        $map = [
-            'multiple_choice' => 'mcq',
-            'mcq'             => 'mcq',
-            'true_false'      => 'tf',
-            'tf'              => 'tf',
-            'short_answer'    => 'short',
-            'short'           => 'short',
-        ];
-        return $map[strtolower((string)$raw)] ?? 'mcq';
-    }
-
+    // ---------- helpers ----------
     private function normalizeAnswer(string $type, $input)
     {
-        // Accept comma-separated string or array for MCQ; cast to string for TF/Short
         if ($type === 'mcq') {
             if (is_string($input)) {
-                // allow "A,C" or "A;C"
-                $parts = preg_split('/[;,]+/', $input);
-                return array_values(array_filter(array_map('trim', $parts), fn($v) => $v !== ''));
+                $parts = preg_split('/[,\s;]+/',$input);
+                return array_values(array_filter(array_map('trim',$parts), fn($v)=>$v!==''));
             }
-            return array_values((array) $input);
+            return array_values((array)$input);
         }
-
-        // TF/Short => single canonical string
         return is_array($input) ? (string)reset($input) : (string)$input;
     }
 }

@@ -288,3 +288,116 @@ footer { padding: 3rem 0; background: $z-section-bg;
     a { color: $z-muted; font-weight: 600; &:hover { color: $z-primary; } }
   }
 }
+
+/* ===== Quiz Player (student) ===== */
+.quiz-topbar {
+  border-radius: 16px;
+  .quiz-topbar-inner {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: .8rem 1rem;
+  }
+  .btn-icon { width:40px; height:40px; border-radius:999px; }
+  .quiz-steps { font-weight:800; font-size:1.25rem;
+    .muted{ color:$z-muted; margin:0 .25rem; }
+  }
+  .quiz-timer {
+    background:#eee; color:#111; font-weight:800; padding:.45rem .8rem;
+    &.is-warning{ background:#ffe3e3; color:#b91c1c; }
+  }
+  .quiz-progress { height:8px; background:#f1f5f9; border-radius:999px; overflow:hidden;
+    margin: 0 .75rem .75rem; }
+  #progressBar { height:100%; width:0; background:$z-primary; transition: width .25s ease; }
+}
+.quiz-player { border-radius:16px; }
+.quiz-category { text-align:center; color:$z-muted; font-weight:600; }
+.quiz-prompt { text-align:center; font-weight:800; font-size: clamp(1.2rem, 2.5vw, 1.6rem); margin: .5rem 0 1.5rem; }
+
+.options-grid {
+  display:grid; gap:16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.option-tile{
+  display:flex; align-items:center; gap:10px;
+  border:1.5px solid $z-border; border-radius:14px; padding:.9rem 1rem; cursor:pointer;
+  background:#fff; transition: border-color .2s ease, box-shadow .2s ease, transform .02s ease;
+  .check{ width:18px; height:18px; border:2px solid $z-primary; border-radius:50%; display:inline-block; }
+  .label{ font-weight:600; color:$z-text-strong; }
+  &:hover{ border-color: $z-primary-100; box-shadow: 0 4px 12px rgba(0,0,0,.04); }
+  &.selected{ border-color:$z-primary; box-shadow:0 8px 20px rgba(124,58,237,.12); }
+}
+.short-wrap input{ padding: .9rem 1rem; border-radius:14px; }
+
+@media (max-width: 576px){
+  .options-grid{ grid-template-columns: 1fr; }
+}
+
+/* fixed-top navbar offset */
+main { padding-top: 70px; }          /* ~84px; adjust if your navbar is taller */
+@media (min-width: 992px){
+  main { padding-top: 6rem; }           /* a bit more space on large screens */
+}
+
+/* visually hide radios but keep them clickable via label */
+.vh-radio {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+}
+
+/* Option tile layout */
+.option-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 2px solid #e5e7eb; /* neutral border */
+  border-radius: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  transition: all .2s ease;
+}
+
+/* The "circle" */
+.option-tile .check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #7c3aed;  /* purple border */
+  display: inline-block;
+  position: relative;
+}
+
+/* The "dot" (hidden until checked) */
+.option-tile .check::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #7c3aed; /* purple fill */
+  opacity: 0;
+  transition: opacity .2s ease;
+}
+
+/* Checked state */
+.option-tile.selected {
+  border-color: #7c3aed;
+  box-shadow: 0 4px 12px rgba(124,58,237,.2);
+}
+.option-tile.selected .check::after {
+  opacity: 1; /* show purple dot */
+}
+
+/* Label text */
+.option-tile .label {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+/* styling when the native radio is checked (works w/ modern browsers that support :has) */
+@supports(selector(:has(*))) {
+  .option-tile:has(.vh-radio:checked){
+    border-color: $z-primary;
+    box-shadow: 0 8px 20px rgba(124,58,237,.12);
+  }
+}
